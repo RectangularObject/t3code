@@ -14,6 +14,7 @@ import {
   composerStateAtPromptEnd,
   detectComposerTrigger,
   expandCollapsedComposerCursor,
+  parseStandaloneComposerSlashCommand,
 } from "./composer-logic";
 import { carryDisplacedCustomAnswerIntoPrompt } from "./pendingUserInput";
 import { formatTerminalContextReference } from "./lib/terminalContext";
@@ -337,5 +338,18 @@ describe("assistant citation cursor offsets", () => {
       ).toBe(cursor);
     }
     expect(clampCollapsedComposerCursor(text, Number.POSITIVE_INFINITY)).toBe(collapsedLength);
+  });
+});
+
+describe("parseStandaloneComposerSlashCommand", () => {
+  it.each([
+    ["/plan", "plan"],
+    ["  /PLAN  ", "plan"],
+    ["/default", "default"],
+    ["/plan the migration", null],
+    ["please /plan", null],
+    ["/planning", null],
+  ] as const)("parses %j as %j", (text, expected) => {
+    expect(parseStandaloneComposerSlashCommand(text)).toBe(expected);
   });
 });
