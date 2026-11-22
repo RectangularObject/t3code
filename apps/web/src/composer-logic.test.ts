@@ -29,6 +29,7 @@ import {
   extendReplacementRangeForTrailingSpace,
   formatAssistantCitationForComposer,
   isPathSuggestionCurrent,
+  parseStandaloneComposerSlashCommand,
   replaceTextRange,
 } from "./composer-logic";
 import {
@@ -681,5 +682,18 @@ describe("searchSlashCommandItems", () => {
     expect(searchSlashCommandItems(items, "/skill:mode\u0300le").map((item) => item.id)).toEqual([
       "skill:codex:mode-skill",
     ]);
+  });
+});
+
+describe("parseStandaloneComposerSlashCommand", () => {
+  it.each([
+    ["/plan", "plan"],
+    ["  /PLAN  ", "plan"],
+    ["/default", "default"],
+    ["/plan the migration", null],
+    ["please /plan", null],
+    ["/planning", null],
+  ] as const)("parses %j as %j", (text, expected) => {
+    expect(parseStandaloneComposerSlashCommand(text)).toBe(expected);
   });
 });
