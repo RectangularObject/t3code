@@ -13,7 +13,7 @@ import { restoreTrailingTokenSpace } from "@t3tools/shared/composerInlineTokens"
 import { trimMessageText } from "@t3tools/shared/model";
 import { Schema } from "effect";
 import { collectComposerPromptInlineTokens } from "../../composer-editor-mentions";
-import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
+import { isPlanImplementationPrompt } from "../../proposedPlan";
 
 const CLAUDE_ULTRATHINK_PREFIX = "Ultrathink:\n";
 const REVIEW_COMMENT_BLOCK_PATTERN = /<review_comment\b[^>]*>[\s\S]*?<\/review_comment>/g;
@@ -144,10 +144,7 @@ export function recallableComposerPrompt(
   }
 
   const trimmed = trimMessageText(prompt);
-  if (
-    trimmed === ATTACHMENT_ONLY_BOOTSTRAP_PROMPT ||
-    trimmed.startsWith(PLAN_IMPLEMENTATION_PROMPT_PREFIX)
-  ) {
+  if (trimmed === ATTACHMENT_ONLY_BOOTSTRAP_PROMPT || isPlanImplementationPrompt(trimmed)) {
     return "";
   }
   return trimmed;

@@ -37,6 +37,14 @@ describe("recallableComposerPrompt", () => {
     expect(recallableComposerPrompt(`Ultrathink:\n${code}`)).toBe(code);
     expect(recallableComposerPrompt(`![image](t3-context://v1/image/img-1)\n${code}`)).toBe(code);
   });
+
+  it.each([
+    "Implement the plan.",
+    "Implement this plan:\n\n## Ship it",
+    "PLEASE IMPLEMENT THIS PLAN:\n## Ship it",
+  ])("skips synthetic plan implementation prompt %j", (prompt) => {
+    expect(recallableComposerPrompt(prompt)).toBe("");
+  });
 });
 
 describe("buildComposerPromptHistoryEntries", () => {
