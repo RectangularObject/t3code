@@ -4,6 +4,7 @@ This is a personal fork of [pingdotgg/t3code](https://github.com/pingdotgg/t3cod
 
 ## Active fork features
 
+- **Expanded activity log (`apps/web`)**: An opt-in Settings → Activity switch, stored per browser in `localStorage` (no contracts change), that shows the work log like a terminal CLI. Every thought renders in full and starts expanded. Every tool call gets its own one-line row that expands on click. Finished turns stay open until the user collapses their "Worked for X" row, except turns whose work is still deferred on the server. The switch has no effect in Zen. The preference lives in `apps/web/src/forkVerboseActivity.ts` and the settings row in `apps/web/src/components/settings/ForkActivitySettings.tsx`. The row derivation (`verboseActivity` and `collapsedRunIds` in `MessagesTimeline.logic.ts`) and the row rendering hook into upstream files.
 - **Automated Windows x64 nightly sync & release (`.github/workflows/fork-nightly-windows.yml`)**: Runs every 6 hours (matching upstream's 6-hour minimum nightly gap) to rebase `fork-nightly` onto each new upstream `v*-nightly.*` tag, opens a `[fork-sync]` issue on conflict, and publishes an unsigned `win-x64` NSIS prerelease with T3 Connect enabled and `app-update.yml` pointed at this fork for in-app auto-updates.
 
 ## Branch & sync model
