@@ -1973,6 +1973,10 @@ export function deriveMessagesTimelineRows(
     worktreeSetup?: WorktreeSetupSnapshot | null;
     toolCallVisibility?: ToolCallVisibility;
     revealedMessageId?: MessageId | null;
+    /** Fork: one row per work entry, and finished turns open unless collapsed. */
+    verboseActivity?: boolean;
+    /** Verbose mode only: runs the user folded. */
+    collapsedRunIds?: ReadonlySet<RunId>;
   },
   resolve: MessageResolver = mSource,
 ): MessagesTimelineRow[] {
@@ -1993,6 +1997,7 @@ export function deriveMessagesTimelineRows(
       timelineEntries: input.timelineEntries.filter((entry) => !isPendingSteer(entry)),
     };
   }
+  const verboseActivity = input.verboseActivity === true && input.toolCallVisibility !== "zen";
   const timelineEntries = timelineRowEntries(input);
   const embeddedResultRunIds = new Set<RunId>();
   for (const entry of timelineEntries) {
@@ -2076,10 +2081,30 @@ export function deriveMessagesTimelineRows(
   if (foldsByAnchorEntryId.size > 0 || supersededFoldsByAnchorEntryId.size > 0) {
     for (const entry of timelineEntries) timelineEntryById.set(entry.id, entry);
   }
+  const foldDeferredWorkItemIds = (fold: TurnFold) =>
+    [...fold.entryIds].flatMap((entryId) => {
+      const entry = timelineEntryById.get(entryId);
+      return entry?.kind === "work" &&
+        entry.entry.projectedItem?.item.deferredWork &&
+        !supersededWorkItemIds.has(String(entry.entry.projectedItem.sourceItemId))
+        ? [String(entry.entry.projectedItem.sourceItemId)]
+        : [];
+    });
+  const deferredWorkItemIdsByRunId = new Map<RunId, string[]>();
+  for (const fold of foldsByAnchorEntryId.values()) {
+    deferredWorkItemIdsByRunId.set(fold.runId, foldDeferredWorkItemIds(fold));
+  }
+  // Verbose folds start open, except ones whose history the server still holds: opening
+  // those loads it, so they wait for a click.
+  const turnFoldCollapsed = (runId: RunId) =>
+    !input.expandedRunIds?.has(runId) &&
+    (!verboseActivity ||
+      input.collapsedRunIds?.has(runId) === true ||
+      (deferredWorkItemIdsByRunId.get(runId)?.length ?? 0) > 0);
   const collapsedEntryIds = new Set(turnGroups?.completedWakeIds);
   const collapsedFoldMemberIds = new Set<string>();
   for (const fold of foldsByAnchorEntryId.values()) {
-    if (!input.expandedRunIds?.has(fold.runId)) {
+    if (turnFoldCollapsed(fold.runId)) {
       for (const entryId of fold.hiddenEntryIds) {
         collapsedEntryIds.add(entryId);
       }
@@ -2193,6 +2218,7 @@ export function deriveMessagesTimelineRows(
 
   const activeToolEntries: Array<Extract<TimelineEntry, { kind: "work" }>> = [];
   if (
+    !verboseActivity &&
     input.isWorking &&
     workingAgents?.expanded !== false &&
     (unsettledRunId !== null || runlessWorkActive)
@@ -2418,15 +2444,8 @@ export function deriveMessagesTimelineRows(
 
     const turnFold = foldsByAnchorEntryId.get(timelineEntry.id);
     if (turnFold) {
-      const expanded = input.expandedRunIds?.has(turnFold.runId) ?? false;
-      const deferredWorkItemIds = [...turnFold.entryIds].flatMap((entryId) => {
-        const entry = timelineEntryById.get(entryId);
-        return entry?.kind === "work" &&
-          entry.entry.projectedItem?.item.deferredWork &&
-          !supersededWorkItemIds.has(String(entry.entry.projectedItem.sourceItemId))
-          ? [String(entry.entry.projectedItem.sourceItemId)]
-          : [];
-      });
+      const expanded = !turnFoldCollapsed(turnFold.runId);
+      const deferredWorkItemIds = deferredWorkItemIdsByRunId.get(turnFold.runId) ?? [];
       nextRows.push({
         kind: "turn-fold",
         id: `turn-fold:${turnFold.runId}`,
@@ -2576,6 +2595,30 @@ export function deriveMessagesTimelineRows(
           groupedEntries: [timelineEntry.entry],
           isExpandedToolGroup: false,
         });
+        continue;
+      }
+      if (verboseActivity) {
+        const entry = timelineEntry.entry;
+        const active = workEntryIsInActiveRun(entry);
+        const includeInProgress =
+          active ||
+          (entry.toolLifecycleStatus === "inProgress" &&
+            entry.runId != null &&
+            entry.runId !== unsettledRunId &&
+            failedRunIds.has(entry.runId));
+        if (!workEntryIsVisibleInGroup(entry, includeInProgress)) continue;
+        nextRows.push({
+          kind: "work",
+          id: timelineEntry.id,
+          createdAt: timelineEntry.createdAt,
+          groupedEntries: [entry],
+          isExpandedToolGroup: false,
+        });
+        // A running tool is the live activity; between tools the thinking row stays.
+        if (active && entry.itemType !== "reasoning") hasActivityRow = true;
+        nextRows.push(
+          ...viewedImagesRows(workGroupId(timelineEntry.id), timelineEntry.createdAt, [entry]),
+        );
         continue;
       }
       const groupedEntries = [timelineEntry.entry];
@@ -3152,6 +3195,7 @@ function replaceStreamingMessageRows(
     latestRun: previousRun,
     turnDiffSummaries: previousCheckpoints,
     expandedRunIds: previousExpandedRuns,
+    collapsedRunIds: previousCollapsedRuns,
     expandedAttemptIds: previousExpandedAttempts,
     expandedWorkGroupIds: previousExpandedGroups,
     pendingApprovalRequestIds: previousPendingApprovalRequestIds,
@@ -3163,6 +3207,7 @@ function replaceStreamingMessageRows(
     latestRun,
     turnDiffSummaries,
     expandedRunIds,
+    collapsedRunIds,
     expandedAttemptIds,
     expandedWorkGroupIds,
     pendingApprovalRequestIds,
@@ -3175,6 +3220,7 @@ function replaceStreamingMessageRows(
     !shallow(previousContext, context) ||
     !shallow(previousRun, latestRun) ||
     !shallow(previousExpandedRuns, expandedRunIds) ||
+    !shallow(previousCollapsedRuns, collapsedRunIds) ||
     !shallow(previousExpandedAttempts, expandedAttemptIds) ||
     !shallow(previousExpandedGroups, expandedWorkGroupIds) ||
     !shallow(previousPendingApprovalRequestIds, pendingApprovalRequestIds) ||
@@ -3273,7 +3319,18 @@ function replaceStreamingMessageRows(
     }
     if (row.kind === "work") {
       const groupedEntries = patchGroup(row.groupedEntries);
-      return groupedEntries === row.groupedEntries ? row : { ...row, groupedEntries };
+      if (groupedEntries === row.groupedEntries) return row;
+      // Verbose rows show a single thought's text as is, with no label derived from it.
+      if (
+        input.verboseActivity === true &&
+        input.toolCallVisibility !== "zen" &&
+        groupedEntries.length === 1 &&
+        row.displayLabel === undefined &&
+        !row.isExpandedToolGroup
+      ) {
+        patchedLiveThoughtIds.add(groupedEntries[0]!.id);
+      }
+      return { ...row, groupedEntries };
     }
     if (row.kind !== "message" && row.kind !== "assistant-meta") return row;
     const entry = replacements.get(row.message);
