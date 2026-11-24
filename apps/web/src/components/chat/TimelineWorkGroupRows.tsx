@@ -76,13 +76,14 @@ export const WorkGroupSection = memo(function WorkGroupSection({
   isExpandedToolGroup: boolean;
   displayLabel?: string | undefined;
 }) {
-  const { workspaceRoot, routeThreadKey, pendingApprovals } = use(TimelineRowCtx);
+  const { workspaceRoot, routeThreadKey, pendingApprovals, verboseActivity } = use(TimelineRowCtx);
   const gt = useGT();
   const nonEmptyEntries = groupedEntries.filter((entry) => {
     const item = entry.projectedItem?.item;
     return (
       (item?.type === "approval_request" && pendingApprovals.has(item.requestId)) ||
-      workEntryIsVisibleInGroup(entry, isExpandedToolGroup)
+      // Verbose rows were filtered when derived, running tools included.
+      workEntryIsVisibleInGroup(entry, isExpandedToolGroup || verboseActivity === true)
     );
   });
 
