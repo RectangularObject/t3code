@@ -323,12 +323,18 @@ function ReasoningTraceEntry({
   );
 }
 
-export function ReasoningTraceContent({ entries }: { entries: ReadonlyArray<TimelineWorkEntry> }) {
+export function ReasoningTraceContent({
+  entries,
+  uncapped = false,
+}: {
+  entries: ReadonlyArray<TimelineWorkEntry>;
+  uncapped?: boolean;
+}) {
   const { isWorking, latestRunId } = use(TimelineRowActivityCtx);
   const isStreaming = (entry: TimelineWorkEntry) =>
     isWorking && entry.runId === latestRunId && entry.toolLifecycleStatus === "inProgress";
   return (
-    <WorkLogDetails followLive={entries.some(isStreaming)}>
+    <WorkLogDetails uncapped={uncapped} followLive={!uncapped && entries.some(isStreaming)}>
       {entries.map((entry) => (
         <ReasoningTraceEntry key={entry.id} entry={entry} isStreaming={isStreaming(entry)} />
       ))}
@@ -419,20 +425,32 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? notificationChildThreadId(workEntry.projectedItem.item.source)
       : undefined;
   const groupView = use(WorkGroupViewCtx);
+  const isReasoning = workEntry.itemType === "reasoning";
   const expandedEntries =
     groupView?.state.expandedEntries ?? ctx.workGroupViewState.expandedEntries;
-  const [expanded, setExpanded] = useState(() => expandedEntries.has(workEntry.id));
+  // Verbose thoughts stand alone, start open, and record explicit collapses in the thread's view
+  // state to survive virtualization remounts.
+  const verboseThought = groupView === null && ctx.verboseActivity === true && isReasoning;
+  const [expanded, setExpanded] = useState(() =>
+    verboseThought
+      ? !ctx.workGroupViewState.collapsedThoughts.has(workEntry.id)
+      : expandedEntries.has(workEntry.id),
+  );
   const syncLayout = useSyncLayout();
   const toggleExpanded = () => {
     const next = !expanded;
     if (groupView) groupView.onToggleEntry();
     else if (groupAnchorKey !== undefined) ctx.onToggleWorkEntry(groupAnchorKey);
-    if (next) expandedEntries.add(workEntry.id);
-    else expandedEntries.delete(workEntry.id);
+    if (verboseThought) {
+      if (next) ctx.workGroupViewState.collapsedThoughts.delete(workEntry.id);
+      else ctx.workGroupViewState.collapsedThoughts.add(workEntry.id);
+    } else {
+      if (next) expandedEntries.add(workEntry.id);
+      else expandedEntries.delete(workEntry.id);
+    }
     setExpanded(next);
     syncLayout();
   };
-  const isReasoning = workEntry.itemType === "reasoning";
   const questionHeading = workEntry.questionAnswer
     ? getQuestionTextPreview(workEntry.questionAnswer)
     : "";
@@ -860,7 +878,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           questions={userInputRequestQuestions(workEntry.structuredPayload)}
         />
       ) : null}
-      {expanded && isReasoning ? <ReasoningTraceContent entries={[workEntry]} /> : null}
+      {expanded && isReasoning ? (
+        <ReasoningTraceContent entries={[workEntry]} uncapped={verboseThought} />
+      ) : null}
       {expanded &&
       !isReasoning &&
       !labelOnly &&
