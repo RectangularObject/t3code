@@ -61,6 +61,10 @@ jobs:
     if: github.repository != 'pingdotgg/t3code'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      actions: write
+      contents: read
+      issues: read
     outputs:
       should_build: ${{ steps.done.outputs.should_build || 'false' }}
       ref: ${{ steps.done.outputs.ref }}
@@ -450,6 +454,25 @@ jobs:
         run: |
           echo "should_build=true" >> "$GITHUB_OUTPUT"
           echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # GitHub registers newly added upstream workflow files as active by
+      # default when `main` or `fork-nightly` is pushed. Run even on rebase
+      # failure (after `main` was mirrored) and on no-op runs to catch lag.
+      - name: Disable upstream workflows
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows?per_page=100" \
+            --jq '.workflows[] | select(.state == "active" and (.path | startswith(".github/workflows/")) and .path != ".github/workflows/fork-nightly-windows.yml") | "\(.id)\t\(.path)"' |
+            while IFS=$'\t' read -r id path; do
+              [[ -z "$id" ]] && continue
+              echo "Disabling upstream workflow: $path ($id)"
+              gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/${id}/disable" ||
+                echo "::warning::Failed to disable $path ($id)"
+            done
 
   build_windows:
     name: Build and publish Windows x64
