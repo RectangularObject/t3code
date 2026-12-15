@@ -5,13 +5,14 @@ This is a personal fork of [pingdotgg/t3code](https://github.com/pingdotgg/t3cod
 ## Active fork features
 
 - **Expanded activity log (`apps/web`)**: An opt-in Settings → Activity switch, stored per browser in `localStorage` (no contracts change), that shows the work log like a terminal CLI. Every thought renders in full and starts expanded. Every tool call gets its own one-line row that expands on click. Finished turns stay open until the user collapses their "Worked for X" row, except turns whose work is still deferred on the server. The switch has no effect in Zen. The preference lives in `apps/web/src/forkVerboseActivity.ts` and the settings row in `apps/web/src/components/settings/ForkActivitySettings.tsx`. The row derivation (`verboseActivity` and `collapsedRunIds` in `MessagesTimeline.logic.ts`) and the row rendering hook into upstream files.
-- **Automated Windows x64 nightly sync & release (`.github/workflows/fork-nightly-windows.yml`)**: Runs every 6 hours (matching upstream's 6-hour minimum nightly gap) to rebase `fork-nightly` onto each new upstream `v*-nightly.*` tag, opens a `[fork-sync]` issue on conflict, and publishes an unsigned `win-x64` NSIS prerelease with T3 Connect enabled and `app-update.yml` pointed at this fork for in-app auto-updates.
+- **Custom frontend post-update auto-sync (`apps/web` + `scripts/fork-sync-frontend.ps1`)**: Runs the fork's `apps/web/dist` inside the official T3 Code (Nightly) desktop app via **Custom Frontend** (zero polling). `apps/web/vite/forkMeta.ts` bakes the upstream base tag and repo path into the bundle; on relaunch after an official desktop update, `apps/web/src/components/desktop/ForkAutoSyncCoordinator.tsx` detects `desktopUpdateState.currentVersion !== VITE_FORK_BASE_VERSION` and runs `scripts/fork-sync-frontend.ps1` in a hidden local terminal to fetch that exact tag, rebase `fork-nightly`, install deps if manifests changed, and run `vp build` in `apps/web` (Electron then auto-reloads the window). On rebase conflicts it aborts cleanly and offers a one-click **Resolve with agent** toast action.
+- **Legacy Windows NSIS nightly workflow (`.github/workflows/fork-nightly-windows.yml`)**: Kept in the repo for reference (disabled on GitHub Actions) now that the fork runs via official T3 Code Nightly + Custom Frontend.
 
 ## Branch & sync model
 
 - `main`: untouched mirror of `upstream/main` (`pingdotgg/t3code`).
-- `fork-nightly` (default branch): a clean, linear patch stack rebased on top of the latest upstream `v*-nightly.*` tag.
-- Target surface: Windows x64 Desktop (`apps/web` + `apps/desktop` packaging). Mobile, macOS, Linux, and bundled WSL runtime archives are intentionally out of scope.
+- `fork-nightly` (default branch): a clean, linear patch stack rebased on top of the installed upstream `v*-nightly.*` tag.
+- Target surface: `apps/web` Custom Frontend running inside the official Windows x64 T3 Code (Nightly) desktop app. Mobile, macOS, Linux, and custom desktop installer builds are out of scope.
 
 ## Guidelines for agents working in this fork
 
