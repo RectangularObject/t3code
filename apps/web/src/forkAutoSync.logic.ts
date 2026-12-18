@@ -148,7 +148,7 @@ export function buildConflictResolutionPrompt(input: {
   }
   lines.push(
     "",
-    `Please run \`${rebaseCmd}\`, resolve the conflicts while keeping the fork's behavior intact, run \`vp i\` if dependencies changed, verify with \`vp run check\` on the touched files, and run \`vp build\` in \`apps/web\` so the desktop app reloads. Report what conflicts you resolved.`,
+    `Please run \`${rebaseCmd}\`, resolve the conflicts while keeping the fork's behavior intact, run \`vp i\` if dependencies changed, verify with \`vp run check\` on the touched files, push \`fork-nightly\` to \`origin\` with \`git push --force-with-lease origin fork-nightly\`, and run \`vp build\` in \`apps/web\` so the desktop app reloads. Report what conflicts you resolved.`,
   );
   return lines.join("\n");
 }
