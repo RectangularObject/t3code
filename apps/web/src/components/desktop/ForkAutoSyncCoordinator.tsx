@@ -250,9 +250,9 @@ export function ForkAutoSyncCoordinator() {
           if (result.status === "ok") {
             showOrUpdateToast(
               stackedThreadToast({
-                type: "success",
+                type: result.reason ? "warning" : "success",
                 title: gt`Custom frontend updated to ${syncTag}`,
-                description: gt`Reloading window…`,
+                description: result.reason ?? gt`Reloading window…`,
                 timeout: 6_000,
                 actionProps: {
                   children: gt`Reload now`,

@@ -1,6 +1,7 @@
 param(
   [string]$TargetTag = "",
-  [string]$Nonce = ""
+  [string]$Nonce = "",
+  [switch]$SkipPush
 )
 
 $ErrorActionPreference = "Stop"
@@ -122,6 +123,7 @@ try {
   }
 
   $needsInstall = -not (Test-Path (Join-Path $repoRoot "node_modules"))
+  $pushWarning = ""
 
   if ($baseCommit -ne $targetCommit) {
     $depFiles = & git diff --name-only $baseCommit $targetCommit -- pnpm-lock.yaml pnpm-workspace.yaml package.json apps/web/package.json "packages/*/package.json"
@@ -147,6 +149,38 @@ try {
         Finish-Sync -Status "conflict" -ExitCode 10 -Reason "Rebase onto $TargetTag stopped with conflicts."
       }
       Finish-Sync -Status "error" -ExitCode 10 -Reason "Rebase onto $TargetTag failed."
+    }
+
+    if (-not $SkipPush) {
+      $originUrl = (& git remote get-url origin 2>$null)
+      if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($originUrl)) {
+        Write-Output "Pushing rebased fork-nightly to origin..."
+        $prevTerminalPrompt = $env:GIT_TERMINAL_PROMPT
+        $prevGcmInteractive = $env:GCM_INTERACTIVE
+        $env:GIT_TERMINAL_PROMPT = "0"
+        $env:GCM_INTERACTIVE = "never"
+        try {
+          & git -c credential.interactive=never push --force-with-lease origin fork-nightly
+          if ($LASTEXITCODE -ne 0) {
+            $pushWarning = "Reloading window... (failed to push fork-nightly to origin; run 'git push --force-with-lease origin fork-nightly' manually)"
+            Write-Warning $pushWarning
+          }
+        } catch {
+          $pushWarning = "Reloading window... (failed to push fork-nightly to origin; run 'git push --force-with-lease origin fork-nightly' manually)"
+          Write-Warning "$pushWarning ($($_.Exception.Message))"
+        } finally {
+          if ($null -eq $prevTerminalPrompt) {
+            Remove-Item Env:GIT_TERMINAL_PROMPT -ErrorAction SilentlyContinue
+          } else {
+            $env:GIT_TERMINAL_PROMPT = $prevTerminalPrompt
+          }
+          if ($null -eq $prevGcmInteractive) {
+            Remove-Item Env:GCM_INTERACTIVE -ErrorAction SilentlyContinue
+          } else {
+            $env:GCM_INTERACTIVE = $prevGcmInteractive
+          }
+        }
+      }
     }
   }
 
@@ -185,7 +219,7 @@ try {
     Pop-Location
   }
 
-  Finish-Sync -Status "ok" -ExitCode 0
+  Finish-Sync -Status "ok" -ExitCode 0 -Reason $pushWarning
 } finally {
   if ($acquiredLock -and (Test-Path $lockPath)) {
     Remove-Item $lockPath -Force -ErrorAction SilentlyContinue
