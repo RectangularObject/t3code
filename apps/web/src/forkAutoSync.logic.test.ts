@@ -105,6 +105,7 @@ describe("forkAutoSync.logic", () => {
       "git rebase --onto v0.1.17-nightly.20261215.6253 v0.1.17-nightly.20261214.6235",
     );
     expect(prompt).toContain("apps/web/src/components/chat/MessagesTimeline.tsx");
+    expect(prompt).toContain("git push --force-with-lease origin fork-nightly");
     expect(prompt).toContain("vp build");
   });
 });
