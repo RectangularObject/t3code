@@ -91,6 +91,7 @@ import {
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
 import { UsageAccessQuestion } from "./UsageAccessDialog";
+import { refreshForkPiUsageLimits } from "./ForkPiUsageLimits";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -275,9 +276,10 @@ export function UsagePage() {
     if (nextMetric === "limits") setLimitsNow(Date.now());
     updatePreferences({ metric: nextMetric });
   };
-  const refreshLimits = (automatic = false) =>
+  const refreshLimits = (automatic = false) => {
+    refreshForkPiUsageLimits({ selectedEnvironmentIds, hiddenProviders }, !automatic);
     // Settled so the timestamp still advances when a refresh throws.
-    settlePromise(() =>
+    return settlePromise(() =>
       Promise.all(
         Array.from(presentations, ([environmentId, presentation]) => {
           if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(environmentId)) return;
@@ -298,6 +300,7 @@ export function UsagePage() {
       setLimitsNow(Date.now());
       if (!AsyncResult.isSuccess(result)) throw Cause.squash(result.cause);
     });
+  };
   const onUsageKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (
       event.defaultPrevented ||

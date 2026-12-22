@@ -442,7 +442,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
   );
 }
 
-function limitReading(
+export function limitReading(
   window: ServerProviderUsageWindow | LimitPoolWindow,
   now: number,
   showUsed: boolean,
@@ -470,7 +470,7 @@ function limitReading(
   return { window, pool, weeklyMembers, left, displayed, pace, timeLeft, next, ahead, tone };
 }
 
-function limitValueColor(tone: UsageTone) {
+export function limitValueColor(tone: UsageTone) {
   return tone === "error"
     ? "text-error-foreground"
     : tone === "warning"
@@ -478,13 +478,14 @@ function limitValueColor(tone: UsageTone) {
       : "text-foreground";
 }
 
-function LimitRow({
+export function LimitRow({
   anchor,
   reading,
   member,
   now,
   accountLabel,
   showUsed,
+  notes = [],
 }: {
   readonly anchor: RefObject<HTMLDivElement | null>;
   readonly reading: ReturnType<typeof limitReading>;
@@ -492,6 +493,8 @@ function LimitRow({
   readonly now: number;
   readonly accountLabel: string | undefined;
   readonly showUsed: boolean;
+  /** Tooltip details listed after the timing. */
+  readonly notes?: readonly string[];
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -525,6 +528,7 @@ function LimitRow({
         : gt`Resets in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
       : null,
     sourceLabels.length > 0 ? gt`From ${{ sources: sourceLabels.join(", ") }}` : null,
+    ...notes,
   ].filter((detail) => detail !== null);
   const account = identity || accountLabel;
   const details = account ? [account, ...timing] : timing;

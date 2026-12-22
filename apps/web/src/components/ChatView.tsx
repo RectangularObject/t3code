@@ -115,7 +115,7 @@ import {
   invalidatePendingSubmit,
   useComposerSendHeld,
 } from "./chat/preparingComposerImages";
-import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
+import { useForkPiUsageLimitsPanel } from "./chat/useForkPiUsageLimitsPanel";
 import { useWorktreeSetup } from "./chat/useWorktreeSetup";
 import {
   runStateSelector,
@@ -1750,7 +1750,9 @@ export default function ChatView(props: ChatViewProps) {
     offered: providerOffersUsageLimits,
     open: openUsageLimits,
     clearFor: clearUsageLimitsFor,
-  } = useUsageLimitsPanel({
+    showsExplabsCredits,
+  } = useForkPiUsageLimitsPanel({
+    phase,
     environmentId,
     providerEnvironmentId,
     threadKey: routeThreadKey,
@@ -3246,7 +3248,10 @@ export default function ChatView(props: ChatViewProps) {
         : [];
     const limitRecoveryItems = limitRecoveryBanner === null ? [] : [limitRecoveryBanner];
     const extensionStatusBanner = extensionStatusBannerItem(
-      deriveProviderExtensionStatuses(serverProjection),
+      deriveProviderExtensionStatuses(serverProjection).filter(
+        // Hide Pi's explabs per-request diagnostics and balance status already shown in our credits UI.
+        ({ key }) => key !== "explabs-request" && (key !== "explabs" || !showsExplabsCredits),
+      ),
     );
     const extensionStatusItems = extensionStatusBanner === null ? [] : [extensionStatusBanner];
     const usageLimitsItems = usageLimitsBanner === null ? [] : [usageLimitsBanner];

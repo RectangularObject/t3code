@@ -40,6 +40,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { ForkPiUsageLimits, useForkPiUsageLimits } from "./ForkPiUsageLimits";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
@@ -450,5 +451,10 @@ export function UsageLimitsSection({
       ];
     }),
   );
-  return <UsageLimitsPooled presentations={selected} now={now} />;
+  const piEnvironmentId = useForkPiUsageLimits({ selectedEnvironmentIds, hiddenProviders });
+  return (
+    <UsageLimitsPooled presentations={selected} now={now}>
+      {piEnvironmentId ? <ForkPiUsageLimits environmentId={piEnvironmentId} now={now} /> : null}
+    </UsageLimitsPooled>
+  );
 }

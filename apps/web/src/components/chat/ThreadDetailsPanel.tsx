@@ -21,6 +21,7 @@ import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
+import { ForkPiThreadDetailsUsage } from "./ForkPiThreadDetailsUsage";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
@@ -344,11 +345,18 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               <ThreadDetailsTasks plan={props.taskList} compact={density !== "full"} />
             ) : null,
           usage: visible.usage ? (
-            <ThreadDetailsUsage
-              {...props.usage}
-              environmentId={props.environmentId}
-              cwd={props.gitCwd}
-            />
+            <>
+              <ThreadDetailsUsage
+                {...props.usage}
+                environmentId={props.environmentId}
+                cwd={props.gitCwd}
+              />
+              <ForkPiThreadDetailsUsage
+                environmentId={props.environmentId}
+                providerInstanceId={props.usage.providerInstanceId}
+                model={props.usage.model}
+              />
+            </>
           ) : null,
           context:
             visible.context && props.usage.contextWindow ? (

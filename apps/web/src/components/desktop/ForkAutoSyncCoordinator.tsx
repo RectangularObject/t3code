@@ -6,11 +6,10 @@ import {
 } from "@t3tools/client-runtime/state/terminal";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 
-import { environmentCatalog } from "../../connection/catalog";
 import {
   buildConflictResolutionPrompt,
   buildForkSyncCommand,
@@ -19,6 +18,7 @@ import {
   shouldAutoSyncCustomFrontend,
   type ForkSyncResult,
 } from "../../forkAutoSync.logic";
+import { forkTerminalReadyAtom } from "../../forkLocalTerminal";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
@@ -34,19 +34,6 @@ const FORK_SYNC_TERMINAL_ID = "fork-sync";
 const ATTEMPT_STORAGE_KEY = "t3code:fork-auto-sync-attempt:v1";
 const RUNNING_LEASE_MS = 10 * 60_000;
 const SYNC_TIMEOUT_MS = 10 * 60_000;
-
-const syncEnvironmentReadyAtom = Atom.family((environmentId: EnvironmentId | null) =>
-  Atom.make((get) => {
-    if (environmentId === null) return false;
-    const connection = AsyncResult.getOrElse(
-      get(environmentCatalog.stateAtom(environmentId)),
-      () => null,
-    );
-    if (connection?.phase !== "connected") return false;
-    if (get(environmentCatalog.sessionGenerationAtom(environmentId)) === 0) return false;
-    return get(terminalEnvironment.open.permissionAtom(environmentId));
-  }).pipe(Atom.withLabel(`fork-auto-sync-ready:${environmentId ?? "none"}`)),
-);
 
 interface StoredSyncAttempt {
   readonly targetTag: string;
@@ -135,7 +122,7 @@ export function ForkAutoSyncCoordinator() {
             normalizeFsPathForMatch(project.workspaceRoot) ===
             normalizeFsPathForMatch(targetRepoDir),
         )?.environmentId ?? null));
-  const syncEnvironmentReady = useAtomValue(syncEnvironmentReadyAtom(syncEnvironmentId));
+  const syncEnvironmentReady = useAtomValue(forkTerminalReadyAtom(syncEnvironmentId));
 
   const showOrUpdateToast = useEffectEvent((options: ReturnType<typeof stackedThreadToast>) => {
     if (toastIdRef.current !== null) {
