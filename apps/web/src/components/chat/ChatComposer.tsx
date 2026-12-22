@@ -175,6 +175,7 @@ import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useComposerTriggerState } from "./useComposerTriggerState";
 import { useComposerMenuItems } from "./useComposerMenuItems";
+import { withForkUsageLimitsCommand } from "./useForkPiUsageLimitsPanel";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
 import {
   type QueuedAttachmentContextBinding,
@@ -1656,7 +1657,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       (activePendingProgress?.customAnswer ?? prompt)[composerTrigger.rangeStart] === ":"
         ? selectedProviderSkills.filter(providerSkillHasFile)
         : selectedProviderSkills,
-    selectedProviderSlashCommands,
+    selectedProviderSlashCommands: withForkUsageLimitsCommand(
+      selectedProviderSlashCommands,
+      props.onUsageLimitsCommand !== undefined,
+    ),
     showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
     workspaceSkillsScanning,
     questionAttachmentTarget,

@@ -147,7 +147,7 @@ function AccountName({
   );
 }
 
-function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+export function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
     <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3">
       <dt className="text-muted-foreground">{label}</dt>
@@ -282,8 +282,11 @@ function SegmentPopover({
  * segment moves it instead of opening a second one. The payload is the segment
  * it currently describes.
  */
-type SegmentPayload = Omit<Parameters<typeof SegmentPopover>[0], "now" | "onRedeem" | "badgeText">;
-const SegmentPopoverContext = createContext<ReturnType<
+export type SegmentPayload = Omit<
+  Parameters<typeof SegmentPopover>[0],
+  "now" | "onRedeem" | "badgeText"
+>;
+export const SegmentPopoverContext = createContext<ReturnType<
   typeof PopoverCreateHandle<SegmentPayload>
 > | null>(null);
 
@@ -686,7 +689,7 @@ function PoolBar({
   );
 }
 
-function PoolWindowCard({
+export function PoolWindowCard({
   pool,
   color,
   now,
@@ -851,9 +854,12 @@ function PoolSection({
 export function UsageLimitsPooled({
   presentations,
   now,
+  children,
 }: {
   readonly presentations: LimitPresentations;
   readonly now: number;
+  /** Sections listed after the provider pools. */
+  readonly children?: ReactNode;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
@@ -872,7 +878,8 @@ export function UsageLimitsPooled({
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
-      quotaSources.length === 0 ? (
+      quotaSources.length === 0 &&
+      !children ? (
         <p className="text-sm text-muted-foreground">
           <T>No provider on the selected environments reports subscription limits.</T>
         </p>
@@ -902,6 +909,7 @@ export function UsageLimitsPooled({
           ) : null
         }
       </Popover>
+      {children}
       {quotaSources.map((source) => (
         <section key={source.key} className="space-y-3 rounded-xl border p-4">
           <h2 className="text-sm font-medium">{source.label}</h2>
