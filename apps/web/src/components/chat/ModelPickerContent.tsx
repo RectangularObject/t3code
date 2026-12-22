@@ -29,6 +29,7 @@ import {
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
+import { useForkPiPickerRows } from "./useForkPiModelVariants";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
@@ -397,7 +398,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes this picker's mount to global keydown handlers
   useLayoutEffect(() => registerModelPickerContent(view.document), [view]);
   const highlightedModelKeyRef = useRef<string | null>(null);
-  const { favorites } = useEnvironmentModelPreferences(props.environmentId);
+  const { favorites, toggleFavorite, searchTerms } = useForkPiPickerRows(
+    useEnvironmentModelPreferences(props.environmentId).favorites,
+    useToggleEnvironmentModelFavorite(props.environmentId),
+  );
   const activeEntry = props.instanceEntries.find(
     (entry) => entry.instanceId === props.activeInstanceId,
   );
@@ -496,7 +500,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const serverKeybindings = useAtomValue(primaryServerKeybindingsAtom);
   const keybindings = providedKeybindings ?? serverKeybindings;
   const [searchHeight, setSearchHeight] = useState(0);
-  const toggleFavorite = useToggleEnvironmentModelFavorite(props.environmentId);
 
   const focusSearchInput = () => {
     searchInputRef.current?.focus({ preventScroll: true });
@@ -718,7 +721,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         ...(model.shortName ? { shortName: model.shortName } : {}),
         ...(model.subProvider ? { subProvider: model.subProvider } : {}),
         driverKind: model.driverKind,
-        providerDisplayName: model.instanceDisplayName,
+        providerDisplayName:
+          `${model.instanceDisplayName} ${searchTerms(model.instanceId, model.slug, searchQuery)}`.trim(),
         isFavorite: favoritesSet.has(providerModelKey(model.instanceId, model.slug)),
       }));
     }

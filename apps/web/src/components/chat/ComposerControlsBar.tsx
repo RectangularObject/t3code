@@ -28,6 +28,7 @@ import {
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+import { ForkPiVariantsContext, useForkPiModelVariants } from "./useForkPiModelVariants";
 
 /**
  * The composer footer controls: the model picker (which also holds effort, speed and
@@ -163,7 +164,31 @@ export function ComposerControlsBar(props: {
     promptUltrathink,
     onPromptEdit,
   });
-  const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  const piVariants = useForkPiModelVariants({
+    traits: traitsInput,
+    selectedInstanceId,
+    selectedModel,
+    instanceEntries: providerInstanceEntries,
+    picker: {
+      activeInstanceId: providerCatalogPending
+        ? (activeThreadModelSelection?.instanceId ?? selectedInstanceId)
+        : selectedInstanceId,
+      model: providerCatalogPending
+        ? (activeThreadModelSelection?.model ?? selectedModelForPickerWithCustomFallback)
+        : selectedModelForPickerWithCustomFallback,
+      modelOptionsByInstance,
+      selectedModelSelection,
+      multipleModelSelections,
+      onMultipleModelSelectionsChange,
+      onProviderModelSelect,
+    },
+  });
+  const effort = describeComposerEffort(
+    piVariants.triggerTraits,
+    props.effortDisplay,
+    controlSize,
+    m,
+  );
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -193,25 +218,11 @@ export function ComposerControlsBar(props: {
       popupAlign={composerControlsCollapsed ? "start" : "end"}
       disabled={providerCatalogPending || isSendBusy}
       multipleModelsEnabled={multipleModelsEnabled}
-      multipleModelSelections={multipleModelSelections}
-      onMultipleModelSelectionsChange={onMultipleModelSelectionsChange}
-      selectedModelSelection={selectedModelSelection}
-      onProviderModelSelect={onProviderModelSelect}
-      activeInstanceId={
-        providerCatalogPending
-          ? (activeThreadModelSelection?.instanceId ?? selectedInstanceId)
-          : selectedInstanceId
-      }
-      model={
-        providerCatalogPending
-          ? (activeThreadModelSelection?.model ?? selectedModelForPickerWithCustomFallback)
-          : selectedModelForPickerWithCustomFallback
-      }
+      {...piVariants.picker}
       lockedProvider={lockedProvider}
       lockedContinuationGroupKey={lockedContinuationGroupKey}
       instanceEntries={providerInstanceEntries}
       keybindings={keybindings}
-      modelOptionsByInstance={modelOptionsByInstance}
       size={controlSize}
       triggerClassName={cn(
         "group/model-trigger",
@@ -223,10 +234,10 @@ export function ComposerControlsBar(props: {
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
-      effortColumn={<ComposerEffortColumn traits={traitsInput} />}
+      effortColumn={<ComposerEffortColumn traits={piVariants.traits} />}
       footer={
         <ComposerPickerFooter
-          traits={traitsInput}
+          traits={piVariants.traits}
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
           onRuntimeModeChange={handleRuntimeModeChange}
@@ -265,7 +276,9 @@ export function ComposerControlsBar(props: {
     </ComposerControl>
   ) : (
     <>
-      {composerModelPicker}
+      <ForkPiVariantsContext value={piVariants.catalogs}>
+        {composerModelPicker}
+      </ForkPiVariantsContext>
 
       <>
         {restingBlockDefs.map((def, index) => {
