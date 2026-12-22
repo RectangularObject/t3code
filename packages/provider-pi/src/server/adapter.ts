@@ -95,6 +95,7 @@ import {
 import {
   buildPiRpcLaunch,
   materializePiT3McpExtension,
+  piMcpServers,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
 import {
@@ -104,6 +105,7 @@ import {
   T3_PI_CACHE_SESSION_ID_ENV,
   PI_T3_COMPACTION_POINT_COMMAND,
   PI_T3_COMPACTION_POINT_STATUS,
+  PI_T3_MCP_SERVERS_COMMAND,
   PI_T3_PREPARED_COMPACTION_COMMAND,
   PI_T3_SERVICE_TIER_COMMAND,
 } from "./mcpExtensionSource.ts";
@@ -709,6 +711,8 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
       // Pi reloads extensions (resetting the tier) on paths the adapter cannot see, so a chosen tier
       // is resent every turn; Standard sends a clear only when an earlier tier may still be set.
       let serviceTierMayBeSet = false;
+      // What the running Pi last took; a replaced process holds none. Holds secrets: never log it.
+      let sentMcpServers: { readonly to: PiRpcConnection; readonly payload: string } | null = null;
       let appliedSessionName: string | null = null;
       const outOfTurnExtensionErrors: Array<PiRpcRecord> = [];
       let lastKnownLeaf: string | null = null;
@@ -4164,6 +4168,47 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         }
       });
 
+      // Before each turn, so servers changed or rerouted since reach a live Pi. Best effort: a turn
+      // must not depend on the user's servers.
+      const syncMcpServers = Effect.fn("PiAdapter.syncMcpServers")(
+        function* (turnInput: ProviderAdapter.ProviderAdapterTurnInput) {
+          let session = yield* mcpSessions.read(turnInput.threadId);
+          if (session?.refreshGatewayTools !== undefined) {
+            session = yield* session.refreshGatewayTools(turnInput.appThread);
+          }
+          const payload = yield* encodePiJson(piMcpServers(session));
+          const target = connection;
+          if (payload === (sentMcpServers?.to === target ? sentMcpServers.payload : "[]")) return;
+          // Pi sends a command no extension registered to the model as a prompt, secrets included.
+          const commands = recordField(yield* request({ type: "get_commands" }), "commands");
+          if (
+            !Array.isArray(commands) ||
+            !commands.some(
+              (command) =>
+                recordString(command, "name") === PI_T3_MCP_SERVERS_COMMAND &&
+                recordString(command, "source") === "extension",
+            )
+          ) {
+            return yield* protocolError("T3 Code's Pi extension is not loaded");
+          }
+          const result = yield* request({
+            type: "prompt",
+            message: `/${PI_T3_MCP_SERVERS_COMMAND} ${Buffer.from(payload).toString("base64")}`,
+          });
+          const disposition = recordString(result, "disposition");
+          if (disposition !== undefined && disposition !== "handled") {
+            return yield* protocolError("T3 Code's Pi extension did not take the MCP servers");
+          }
+          sentMcpServers = { to: target, payload };
+        },
+        Effect.catch((error) =>
+          Effect.logWarning("Could not give Pi the thread's MCP servers.", {
+            providerSessionId: input.providerSessionId,
+            errorTag: error._tag,
+          }),
+        ),
+      );
+
       // Before every turn; cleanup runs on wakes too. Best effort: without it Pi compacts as before.
       const syncBackgroundCompaction = Effect.fnUntraced(function* (continuation: boolean) {
         if (yield* backgroundCompactionEnabled) {
@@ -4331,7 +4376,10 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             const continuation =
               turnInput.message.createdBy === "agent" &&
               turnInput.message.creationSource === "provider";
-            if (!continuation) yield* applySelection(turnInput.modelSelection);
+            if (!continuation) {
+              yield* applySelection(turnInput.modelSelection);
+              yield* syncMcpServers(turnInput);
+            }
             yield* syncBackgroundCompaction(continuation);
             if (turnInput.appThread.title !== appliedSessionName) {
               yield* request({

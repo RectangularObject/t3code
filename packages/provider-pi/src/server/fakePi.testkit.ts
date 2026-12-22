@@ -16,6 +16,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { makePiAdapter, PI_PROVIDER, PiAdapterDriver, type PiAdapterOptions } from "./adapter.ts";
 import {
   PI_T3_COMPACTION_POINT_COMMAND,
+  PI_T3_MCP_SERVERS_COMMAND,
   PI_T3_PREPARED_COMPACTION_COMMAND,
   PI_T3_SERVICE_TIER_COMMAND,
 } from "./mcpExtensionSource.ts";
@@ -216,6 +217,7 @@ const EXTENSION_CMDS = [
   SERVICE_TIER_CMD,
   `/${PI_T3_PREPARED_COMPACTION_COMMAND}`,
   `/${PI_T3_COMPACTION_POINT_COMMAND}`,
+  `/${PI_T3_MCP_SERVERS_COMMAND}`,
 ];
 
 export const makeFakePi = Effect.fn("FakePi.make")(function* (options: FakePiOptions = {}) {
@@ -346,6 +348,13 @@ export const makeFakePi = Effect.fn("FakePi.make")(function* (options: FakePiOpt
           ? { ...base, data: { disposition: "queued" } }
           : base;
       }
+      case "get_commands":
+        return {
+          ...base,
+          data: {
+            commands: EXTENSION_CMDS.map((name) => ({ name: name.slice(1), source: "extension" })),
+          },
+        };
       case "get_available_models":
         return { ...base, data: { models: s.models } };
       case "new_session":

@@ -1,4 +1,4 @@
-import { trimUnescapedCliArgEdges } from "@t3tools/contracts";
+import { mcpServerVariableRecord, trimUnescapedCliArgEdges } from "@t3tools/contracts";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -166,6 +166,43 @@ export function resolvePiLaunchArgs(launchArgs: string): PiLaunchArgsResolution 
 
 function bearerTokenFromAuthorizationHeader(header: string): string {
   return header.startsWith("Bearer ") ? header.slice("Bearer ".length) : header;
+}
+
+/**
+ * Pi runs a config value that starts with `!` as a shell command and fills in `$NAME` and
+ * `${NAME}`. T3 already resolved these values, so escape them to arrive as they are.
+ */
+function escapePiConfigValue(value: string): string {
+  const escaped = value.replaceAll("$", () => "$$");
+  return escaped.startsWith("!") ? `$${escaped}` : escaped;
+}
+
+const escapedVariables = (variables: Parameters<typeof mcpServerVariableRecord>[0]) =>
+  Object.fromEntries(
+    Object.entries(mcpServerVariableRecord(variables)).map(([name, value]) => [
+      name,
+      escapePiConfigValue(value),
+    ]),
+  );
+
+/** The thread's MCP servers as T3's Pi extension registers them. Holds secrets: never log it. */
+export function piMcpServers(session: McpProviderSessionConfig | undefined) {
+  return (
+    (session?.tools?.servers ?? [])
+      // Pi names tools after the server with `-` as `_`, and T3's bridge owns `mcp__t3_code__`.
+      .filter((server) => server.name.replaceAll("-", "_") !== "t3_code")
+      .map(({ name, transport }) => ({
+        name,
+        config:
+          transport.type === "stdio"
+            ? {
+                command: transport.command,
+                args: [...transport.args],
+                env: escapedVariables(transport.env),
+              }
+            : { url: transport.url, headers: escapedVariables(transport.headers) },
+      }))
+  );
 }
 
 function normalizedPiPath(value: string): string {

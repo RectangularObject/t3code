@@ -3192,9 +3192,8 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             let starting = true;
             // The message depends on which servers run, so a retry without blocked servers rebuilds it.
             const sendWithout = Effect.fnUntraced(function* (blocked: ReadonlySet<string>) {
-              const mcpServers = blocked.has(T3_MCP_SERVER)
-                ? undefined
-                : cursorMcpServers(mcpSession);
+              const threadServers = cursorMcpServers(mcpSession);
+              const mcpServers = blocked.has(T3_MCP_SERVER) ? undefined : threadServers;
               const hasDeviceTools =
                 mcpServers !== undefined && mcpSession?.capabilities?.has("device") === true;
               const hasBrowserTools =
@@ -3229,7 +3228,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               // servers against team MCP policy on every run, even when a send replaces them.
               const turnMcpServers: Record<string, McpServerConfig> = {
                 ...(yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy)),
-                ...mcpServers,
+                ...threadServers,
               };
               for (const name of blocked) delete turnMcpServers[name];
               const sdkRun = yield* agent.session

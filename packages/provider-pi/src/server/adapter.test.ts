@@ -37,6 +37,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Inspectable from "effect/Inspectable";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
@@ -72,6 +73,7 @@ import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 import {
   PI_T3_COMPACTION_POINT_COMMAND,
   PI_T3_COMPACTION_POINT_STATUS,
+  PI_T3_MCP_SERVERS_COMMAND,
   PI_T3_PREPARED_COMPACTION_COMMAND,
   PI_T3_SERVICE_TIER_COMMAND,
 } from "./mcpExtensionSource.ts";
@@ -86,6 +88,55 @@ const SESSION_ID = ProviderSessionId.make("provider-session-pi-test");
 const BASE_POLICY = { runtimeMode: "full-access", interactionMode: "default", cwd: null } as const;
 const CONTINUATION = { createdBy: "agent", creationSource: "provider" } as const;
 const IDLE_STATE_PATCH = { isStreaming: false, isCompacting: false, pendingMessageCount: 0 };
+
+const MCP_SECRET = "hush-mcp-secret";
+const setMcpServers = Effect.fn("PiTest.setMcpServers")(function* (
+  names: ReadonlyArray<string>,
+  refreshed?: ReadonlyArray<string>,
+) {
+  const session = (servers: ReadonlyArray<string>) => ({
+    environmentId: EnvironmentId.make("environment-pi-mcp"),
+    threadId: THREAD_ID,
+    providerSessionId: "mcp-session-pi",
+    providerInstanceId: PI_INSTANCE_ID,
+    endpoint: "http://127.0.0.1:43123/mcp",
+    authorizationHeader: "Bearer secret-pi-token",
+    browserToolsAvailable: true,
+    tools: {
+      servers: servers.map((name) => ({
+        name,
+        transport: {
+          type: "stdio" as const,
+          command: "npx",
+          args: [],
+          env: [{ name: "KEY", value: MCP_SECRET, sensitive: true }],
+        },
+      })),
+      disabledSkills: [],
+      fingerprint: servers.join(),
+    },
+  });
+  yield* (yield* McpProviderSessions.McpProviderSessions).set({
+    ...session(names),
+    ...(refreshed === undefined
+      ? {}
+      : { refreshGatewayTools: () => Effect.succeed(session(refreshed)) }),
+  });
+});
+const isMcpServersPrompt = (request: Record<string, unknown>) =>
+  String(request["message"]).startsWith(`/${PI_T3_MCP_SERVERS_COMMAND} `);
+/** The server names of each list T3 handed this Pi. */
+const sentMcpServers = (fake: FakePi) =>
+  fake
+    .requestsOf("prompt")
+    .filter(isMcpServersPrompt)
+    .map((request) => {
+      const encoded = String(request["message"]).split(" ")[1]!;
+      const servers: ReadonlyArray<{ readonly name: string }> = JSON.parse(
+        Buffer.from(encoded, "base64").toString("utf8"),
+      );
+      return servers.map((server) => server.name);
+    });
 
 const piTest = <A, E>(
   name: string,
@@ -766,6 +817,68 @@ describe("PiAdapter", () => {
         T3_PI_RUNTIME_MODE: "full-access",
         T3CODE_THREAD_ID: THREAD_ID,
       });
+    }),
+  );
+
+  piTest(
+    "hands Pi the thread's MCP servers before the turn that needs them, and only over stdin",
+    Effect.gen(function* () {
+      const logs: Array<unknown> = [];
+      const logger = Logger.make(({ message, cause }) => void logs.push(message, cause));
+      let loaded = true;
+      let accepts = true;
+      const makeFake = makeFakePi({
+        autoCompletePrompt: true,
+        override: (req, res) =>
+          Effect.succeed(
+            req["type"] === "get_commands" && !loaded
+              ? {
+                  ...res,
+                  data: { commands: [{ name: PI_T3_MCP_SERVERS_COMMAND, source: "prompt" }] },
+                }
+              : isMcpServersPrompt(req) && !accepts
+                ? { ...res, success: false, error: "busy" }
+                : res,
+          ),
+      });
+      yield* Effect.gen(function* () {
+        yield* setMcpServers(["files"]);
+        const fake = yield* makeFake;
+        const { thread } = yield* openPi({ fake });
+        const turn = Effect.fnUntraced(function* () {
+          assert.equal(
+            (yield* (yield* thread.startTurn("Hello pi")).awaitTerminal()).status,
+            "completed",
+          );
+          return sentMcpServers(fake);
+        });
+        // Pi would send a command its extension did not register to the model.
+        loaded = false;
+        assert.deepEqual(yield* turn(), []);
+        loaded = true;
+        accepts = false;
+        assert.deepEqual(yield* turn(), [["files"]]);
+        accepts = true;
+        assert.deepEqual(yield* turn(), [["files"], ["files"]]);
+        assert.include(String(fake.requestsOf("prompt").at(-1)?.["message"]), "Hello pi");
+        assert.lengthOf(yield* turn(), 2, "an unchanged list is not sent again");
+        yield* setMcpServers(["files"], ["files", "linear"]);
+        assert.deepEqual((yield* turn()).at(-1), ["files", "linear"], "a gateway change");
+        yield* setMcpServers([]);
+        assert.deepEqual((yield* turn()).at(-1), []);
+        assert.lengthOf(yield* turn(), 4);
+        assert.notInclude(JSON.stringify(fake.lastSpawn()), MCP_SECRET);
+
+        yield* setMcpServers(["files"]);
+        const reopened = yield* makeFake;
+        const second = yield* openPi({ fake: reopened, initialNativeThreadId: FAKE_SESSION_FILE });
+        yield* (yield* second.thread.startTurn("Hello pi")).awaitTerminal();
+        assert.deepEqual(sentMcpServers(reopened), [["files"]]);
+      }).pipe(Effect.provide(Logger.layer([logger])));
+      const logged = logs.map((entry) => Inspectable.toStringUnknown(entry)).join("\n");
+      assert.include(logged, "Could not give Pi the thread's MCP servers.");
+      assert.notInclude(logged, MCP_SECRET);
+      assert.notInclude(logged, `/${PI_T3_MCP_SERVERS_COMMAND}`);
     }),
   );
 
@@ -3240,11 +3353,13 @@ describe("PiAdapter", () => {
         model: "openai/model-a",
         promptSuggestions: Effect.succeed(true),
       });
+      yield* setMcpServers(["files"]);
       const turn = yield* beginTurn(thread, fake, "Review this change.", {
         createdBy: "agent",
         creationSource: "mcp",
       });
       yield* turn.steer("Add a subtract function.");
+      yield* fake.takeRequest("prompt");
       yield* fake.takeRequest("prompt");
       yield* fake.emitTurnEnd();
       assert.equal((yield* turn.awaitTerminal()).status, "completed");
@@ -3255,6 +3370,10 @@ describe("PiAdapter", () => {
         runId: turn.runId,
         text: "add tests for subtract",
       });
+      // The user's servers must not start a second time for a prediction.
+      assert.lengthOf(sentMcpServers(fake), 1);
+      assert.isEmpty(sentMcpServers(forkFake));
+      assert.notInclude(JSON.stringify(forkFake.lastSpawn()), MCP_SECRET);
       const copyArgs = forkFake.lastSpawn().args;
       // Launched like the live Pi so the request can hit its cache; the guard blocks every tool.
       assert.isFalse(copyArgs.includes("--no-tools") || copyArgs.includes("--no-extensions"));

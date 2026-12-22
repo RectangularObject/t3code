@@ -70,9 +70,15 @@ export async function loadMcpBridge(
     readonly allowsTool?: (name: string) => boolean;
     readonly runtimeMode?: string;
     readonly inputSchema?: Record<string, unknown>;
+    readonly argv?: ReadonlyArray<string>;
+    // Shared by the bridges of one Pi process, as when Pi reloads its extensions.
+    readonly processGlobal?: object;
+    readonly rejectsServer?: (name: string) => boolean;
   } = {},
 ) {
   const handlers = new Map<string, AgentStartHook>();
+  const listeners: Array<{ readonly name: string; readonly handler: AgentStartHook }> = [];
+  const commands = new Map<string, (args: string) => Promise<void>>();
   const tools: RegisteredTool[] = [];
   const requests: Array<{ readonly method: string; readonly params?: unknown }> = [];
   let activeTools = ["read"];
@@ -110,8 +116,11 @@ export async function loadMcpBridge(
         T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
         T3_PI_RUNTIME_MODE: options.runtimeMode,
       },
+      argv: options.argv ?? [],
     },
+    globalThis: options.processGlobal ?? {},
     AbortSignal,
+    Buffer,
     NodeCrypto,
     NodePath,
     Type: { Unsafe: (schema: unknown) => schema },
@@ -142,8 +151,14 @@ export async function loadMcpBridge(
       });
     },
     pi: {
-      on: (name: string, handler: AgentStartHook) => handlers.set(name, handler),
-      registerCommand: () => {},
+      on: (name: string, handler: AgentStartHook) => {
+        handlers.set(name, handler);
+        listeners.push({ name, handler });
+      },
+      registerCommand: (
+        name: string,
+        command: { readonly handler: (args: string) => Promise<void> },
+      ) => commands.set(name, command.handler),
       registerTool: (tool: RegisteredTool) => {
         if (options.allowsTool && !options.allowsTool(tool.name)) return;
         const index = tools.findIndex((current) => current.name === tool.name);
@@ -173,9 +188,16 @@ export async function loadMcpBridge(
       ],
       ...(options.modern
         ? {
-            registerMcpServer: (name: string, config: Record<string, unknown>) =>
-              servers.push({ name, config }),
-            unregisterMcpServer: () => servers.splice(0),
+            registerMcpServer: (name: string, config: Record<string, unknown>) => {
+              if (options.rejectsServer?.(name))
+                throw new Error(`Invalid MCP server: ${JSON.stringify(config)}`);
+              const index = servers.findIndex((server) => server.name === name);
+              servers.splice(index === -1 ? servers.length : index, 1, { name, config });
+            },
+            unregisterMcpServer: (name: string) => {
+              const index = servers.findIndex((server) => server.name === name);
+              if (index !== -1) servers.splice(index, 1);
+            },
           }
         : {}),
     },
@@ -207,6 +229,8 @@ export async function loadMcpBridge(
   };
   return {
     handlers,
+    listeners,
+    commands,
     tools,
     declaredTools: () => projectDeclarations(modelTools().map((tool) => tool.name)),
     projectDeclarations,

@@ -128,6 +128,32 @@ describe("MuseAdapter", () => {
         endpoint: "http://127.0.0.1:43210/mcp",
         authorizationHeader: "Bearer thread-scoped-test-token",
         browserToolsAvailable: true,
+        tools: {
+          servers: [
+            {
+              name: "files",
+              transport: {
+                type: "stdio" as const,
+                command: "npx",
+                args: ["-y", "files"],
+                env: [
+                  { name: "KEY", value: "$literal", sensitive: true },
+                  { name: "UNSAVED", value: "", sensitive: true, valueRedacted: true },
+                ],
+              },
+            },
+            {
+              name: "linear",
+              transport: {
+                type: "http" as const,
+                url: "http://127.0.0.1:43210/mcp/up/linear",
+                headers: [{ name: "Authorization", value: "Bearer linear", sensitive: true }],
+              },
+            },
+          ],
+          disabledSkills: [],
+          fingerprint: "one",
+        },
       };
       for (const nativeId of [undefined, "saved-native-session"]) {
         const browser = nativeId === undefined;
@@ -138,6 +164,19 @@ describe("MuseAdapter", () => {
         const call = yield* fake.takeCall(nativeId ? "session/resume" : "session/start");
         assert.deepStrictEqual(call.params.config, {
           mcpServers: {
+            files: {
+              transport: "stdio",
+              mode: "optional",
+              command: "npx",
+              args: ["-y", "files"],
+              env: { KEY: "$literal" },
+            },
+            linear: {
+              transport: "streamableHttp",
+              mode: "optional",
+              url: "http://127.0.0.1:43210/mcp/up/linear",
+              headers: { Authorization: "Bearer linear" },
+            },
             "t3-code": {
               transport: "streamableHttp",
               mode: "optional",

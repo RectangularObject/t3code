@@ -32,6 +32,12 @@ type JsonRpcResponse = {
   readonly error?: { readonly message?: string };
 };
 
+// As `piMcpServers` in mcpInjection.ts builds them.
+type ForwardedMcpServer = {
+  readonly name: string;
+  readonly config: Parameters<ExtensionAPI["registerMcpServer"]>[1];
+};
+
 type McpTool = {
   readonly name: string;
   readonly description?: string;
@@ -333,6 +339,66 @@ function createMcpClient(endpoint: string, token: string) {
 }
 
 export default async function t3McpExtension(pi: ExtensionAPI) {
+  // The thread's MCP servers. Reloads and session switches evaluate this module again, so the
+  // process global hands them to the next instance; the environment would leak them to Pi's shell.
+  const forwarded = globalThis as { [key: symbol]: ReadonlyArray<ForwardedMcpServer> | undefined };
+  const FORWARDED_MCP_SERVERS = Symbol.for("t3code.mcpServers");
+  const registeredMcpServers = new Set<string>();
+  let mcpServersNotice: string | undefined;
+  const applyMcpServers = () => {
+    const servers = forwarded[FORWARDED_MCP_SERVERS] ?? [];
+    mcpServersNotice = undefined;
+    // An explicit --no-mcp is deliberate, and nothing would connect the servers.
+    if (process.argv.includes("--no-mcp")) return;
+    if (typeof pi.registerMcpServer !== "function") {
+      if (servers.length > 0)
+        mcpServersNotice = `Pi did not get the MCP servers ${servers.map((server) => server.name).join(", ")} from T3 Code, because that needs Pi 0.99 or newer. Update Pi to use them.`;
+      return;
+    }
+    for (const name of registeredMcpServers) {
+      if (servers.some((server) => server.name === name)) continue;
+      pi.unregisterMcpServer(name);
+      registeredMcpServers.delete(name);
+    }
+    if (servers.length === 0) return;
+    // Pi's default, codemode, would add a scripting tool to reach them. T3's own tools already
+    // go through tool_search, so defer to it; without it only direct tools can be called.
+    const exposure = hasBuiltinToolSearch() ? "deferred" : "direct";
+    const rejected: string[] = [];
+    for (const { name, config } of servers) {
+      try {
+        pi.registerMcpServer(name, { ...config, exposure });
+        registeredMcpServers.add(name);
+      } catch {
+        // Pi's error can quote the config, which holds secrets.
+        rejected.push(name);
+      }
+    }
+    if (rejected.length > 0)
+      mcpServersNotice = `Pi rejected the MCP servers ${rejected.join(", ")} from T3 Code. Another Pi extension may use the same name; Pi treats - and _ as the same.`;
+  };
+  pi.registerCommand(piMcpConfig.MCP_SERVERS_COMMAND, {
+    description: "Take the MCP servers T3 Code gives this thread",
+    handler: async (args) => {
+      try {
+        forwarded[FORWARDED_MCP_SERVERS] = JSON.parse(
+          Buffer.from(args.trim(), "base64").toString("utf8"),
+        );
+      } catch {
+        // A parse error quotes its input.
+        throw new Error("T3 Code sent MCP servers Pi could not read.");
+      }
+      applyMcpServers();
+    },
+  });
+  // Pi's own MCP extension connects registered servers in session_start, and loads after this one.
+  pi.on("session_start", () => applyMcpServers());
+  pi.on("before_agent_start", (_event, ctx) => {
+    if (mcpServersNotice === undefined) return;
+    ctx.ui.notify(mcpServersNotice, "warning");
+    mcpServersNotice = undefined;
+  });
+
   // RPC has no trust prompt, so Pi skips an untrusted folder's protected resources. Session
   // replacement reruns this factory without project_trust, and T3 drops notices outside a turn,
   // so check each session's first turn. An explicit --no-approve is deliberate and stays quiet.

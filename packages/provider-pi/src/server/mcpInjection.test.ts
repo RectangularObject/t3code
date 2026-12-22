@@ -17,9 +17,14 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   buildPiRpcLaunch,
   materializePiT3McpExtension,
+  piMcpServers,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
 import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+import {
+  resolveConfigValueOrThrow,
+  resolveHeadersOrThrow,
+} from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/resolve-config-value.js";
 const threadId = ThreadId.make("thread-pi-t3-mcp");
 
 const mcpSession = {
@@ -106,6 +111,64 @@ describe("pi T3 MCP injection", () => {
       permissionOnly.env[T3_PI_MCP_EXTENSION_PATH_ENV],
       "/tmp/cache/pi-t3-mcp-extension.ts",
     );
+  });
+
+  it("hands Pi the thread's servers with values it resolves literally", () => {
+    const literals = [
+      "!node -e 0",
+      "!$PATH",
+      "$PATH",
+      "${PATH}",
+      "$$PATH",
+      "$!x",
+      "a!b$c$",
+      "$&",
+      "",
+      "plain",
+    ];
+    const variables = [
+      ...literals.map((value, index) => ({ name: `V${index}`, value, sensitive: true })),
+      { name: "UNSAVED", value: "", sensitive: true, valueRedacted: true },
+    ];
+    const expected = Object.fromEntries(literals.map((value, index) => [`V${index}`, value]));
+    const stdio = (name: string) => ({
+      name,
+      transport: { type: "stdio" as const, command: "npx", args: ["-y", "$PATH"], env: variables },
+    });
+    const servers = piMcpServers({
+      ...mcpSession,
+      tools: {
+        servers: [
+          stdio("files"),
+          // The MCP gateway serves a signed-in server from T3's own endpoint.
+          {
+            name: "linear",
+            transport: {
+              type: "http",
+              url: `${mcpSession.endpoint}/up/linear`,
+              headers: variables,
+            },
+          },
+          stdio("t3-code"),
+          stdio("t3_code"),
+        ],
+        disabledSkills: [],
+        fingerprint: "one",
+      },
+    });
+    const [files, linear] = servers.map(({ config }) => config);
+    assert.deepEqual(
+      servers.map(({ name }) => name),
+      ["files", "linear"],
+    );
+    assert.deepInclude(files, { command: "npx", args: ["-y", "$PATH"] });
+    assert.deepInclude(linear, { url: "http://127.0.0.1:43123/mcp/up/linear" });
+    const env = Object.entries(files?.env ?? {}).map(([name, value]) => [
+      name,
+      resolveConfigValueOrThrow(value, name),
+    ]);
+    assert.deepEqual(Object.fromEntries(env), expected);
+    assert.deepEqual(resolveHeadersOrThrow(linear?.headers, "linear"), expected);
   });
 
   it("forces tools and user extensions off for unattended text generation", () => {

@@ -18,6 +18,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
@@ -118,6 +119,7 @@ const seedMcpSession = Effect.fn("CursorTest.seedMcpSession")(function* (
   options: {
     readonly browserToolsAvailable?: boolean;
     readonly capabilities?: ReadonlyArray<string>;
+    readonly tools?: McpProviderSessionTools;
   } = {},
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -132,6 +134,7 @@ const seedMcpSession = Effect.fn("CursorTest.seedMcpSession")(function* (
     ...(options.capabilities === undefined
       ? {}
       : { capabilities: new Set(options.capabilities as ReadonlyArray<"device" | "preview">) }),
+    ...(options.tools === undefined ? {} : { tools: options.tools }),
   });
   return mcpSessions;
 });
@@ -804,6 +807,23 @@ describe("CursorAdapter", () => {
       assert.deepEqual(yield* send(), told(false, false, false));
       assert.isUndefined(sentServers.at(-1));
       assert.equal(notices, 0, "later turns skip the blocked server without another notice");
+      yield* seedMcpSession(threadId, {
+        capabilities: [],
+        tools: {
+          servers: [
+            {
+              name: "files",
+              transport: { type: "stdio", command: "npx", args: ["files"], env: [] },
+            },
+          ],
+          disabledSkills: [],
+          fingerprint: "files",
+        },
+      });
+      yield* send();
+      assert.deepEqual(sentServers.at(-1), {
+        files: { type: "stdio", command: "npx", args: ["files"], env: {} },
+      });
     }).pipe(Effect.scoped, Effect.provide(CURSOR_TEST_LAYER)),
   );
 

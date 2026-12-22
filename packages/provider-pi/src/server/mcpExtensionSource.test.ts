@@ -12,6 +12,7 @@ import {
   PI_T3_COMPACTION_EXTENSION_SOURCE,
   PI_T3_COMPACTION_POINT_COMMAND,
   PI_T3_COMPACTION_POINT_STATUS,
+  PI_T3_MCP_SERVERS_COMMAND,
   PI_T3_PREPARED_COMPACTION_COMMAND,
   PI_T3_SERVICE_TIER_COMMAND,
 } from "./mcpExtensionSource.ts";
@@ -436,6 +437,87 @@ describe("Pi MCP tool exposure", () => {
       assert.isUndefined(tool?.promptGuidelines);
     },
   );
+});
+
+describe("Pi thread MCP servers", () => {
+  const files = {
+    name: "files",
+    config: { command: "npx", args: ["files"], env: { KEY: "hush" } },
+  };
+  const linear = { name: "linear", config: { url: "https://mcp.example/up", headers: {} } };
+  type Bridge = Awaited<ReturnType<typeof loadMcpBridge>>;
+  const send = (bridge: Bridge, servers: unknown) =>
+    bridge.commands.get(PI_T3_MCP_SERVERS_COMMAND)!(
+      Buffer.from(JSON.stringify(servers)).toString("base64"),
+    );
+  const emit = async (bridge: Bridge, name: string) => {
+    const notices: string[] = [];
+    const ctx = {
+      ui: { notify: (message: string) => void notices.push(message) },
+      isProjectTrusted: () => true,
+    };
+    for (const listener of bridge.listeners)
+      if (listener.name === name) await listener.handler({ systemPrompt: "" }, ctx);
+    return notices;
+  };
+
+  it("registers them, follows changes, and restores them after a reload", async () => {
+    const processGlobal = {};
+    const options = { modern: true, toolSearchAvailable: true, processGlobal };
+    const bridge = await loadMcpBridge(options);
+    await emit(bridge, "session_start");
+    assert.isEmpty(bridge.servers);
+    await send(bridge, [files, linear]);
+    const deferred = (server: typeof files | typeof linear) => ({
+      name: server.name,
+      config: { ...server.config, exposure: "deferred" },
+    });
+    assert.deepEqual(bridge.servers, [deferred(files), deferred(linear)]);
+
+    const reloaded = await loadMcpBridge(options);
+    assert.isEmpty(reloaded.servers);
+    await emit(reloaded, "session_start");
+    assert.deepEqual(reloaded.servers, [deferred(files), deferred(linear)]);
+    await send(reloaded, [linear]);
+    assert.deepEqual(reloaded.servers, [deferred(linear)]);
+    await send(reloaded, []);
+    assert.isEmpty(reloaded.servers);
+    assert.isEmpty(await emit(reloaded, "before_agent_start"));
+
+    const withoutSearch = await loadMcpBridge({ modern: true });
+    await send(withoutSearch, [linear]);
+    assert.equal(withoutSearch.servers[0]?.config.exposure, "direct");
+    const off = await loadMcpBridge({ modern: true, argv: ["--no-mcp"] });
+    await send(off, [linear]);
+    assert.isEmpty(off.servers);
+    assert.isEmpty(await emit(off, "before_agent_start"));
+  });
+
+  it("names servers Pi cannot take once, without their secrets", async () => {
+    const old = await loadMcpBridge();
+    await send(old, [files]);
+    const [notice, ...rest] = await emit(old, "before_agent_start");
+    assert.match(notice!, /files.*Pi 0\.99/);
+    assert.isEmpty(rest);
+    assert.isEmpty(await emit(old, "before_agent_start"));
+
+    const rejecting = await loadMcpBridge({
+      modern: true,
+      rejectsServer: (name) => name === "files",
+    });
+    await send(rejecting, [files, linear]);
+    assert.deepEqual(
+      rejecting.servers.map((server) => server.name),
+      ["linear"],
+    );
+    const rejected = (await emit(rejecting, "before_agent_start")).join();
+    assert.include(rejected, "files");
+    assert.notInclude(rejected, "hush");
+    const error = await rejecting.commands.get(PI_T3_MCP_SERVERS_COMMAND)!(
+      Buffer.from("hush").toString("base64"),
+    ).catch((cause: unknown) => String(cause));
+    assert.notInclude(String(error), "hush");
+  });
 });
 
 describe("Pi MCP tool schemas", () => {
