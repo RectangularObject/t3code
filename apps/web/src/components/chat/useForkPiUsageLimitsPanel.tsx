@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import { msg, useGT, useMessages } from "gt-react";
 import { GaugeIcon } from "lucide-react";

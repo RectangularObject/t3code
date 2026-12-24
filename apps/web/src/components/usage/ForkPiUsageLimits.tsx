@@ -1,6 +1,8 @@
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { useAtomValue } from "@effect/atom-react";
-import { type EnvironmentId, ProviderDriverKind, type UsageProviderKind } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import {
   collectLimitPools,
   type LimitAccount,
