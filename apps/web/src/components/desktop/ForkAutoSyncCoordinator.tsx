@@ -4,9 +4,9 @@ import {
   terminalOutputText,
   type TerminalBufferState,
 } from "@t3tools/client-runtime/state/terminal";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 

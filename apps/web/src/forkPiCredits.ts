@@ -3,8 +3,9 @@ import {
   terminalOutputText,
   type TerminalBufferState,
 } from "@t3tools/client-runtime/state/terminal";
-import { type EnvironmentId, type ServerProviderUsageWindow, ThreadId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
